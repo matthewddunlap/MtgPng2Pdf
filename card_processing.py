@@ -13,6 +13,7 @@ from image_handler import ImageSource
 from parsing_utils import parse_moxfield_line, normalize_card_name, parse_variant_filename
 from config import BASIC_LAND_NAMES
 from token_set_manager import is_token_set
+from skin_map import normalize_name as skin_normalize_name, resolve_skin
 
 # Regex to detect "Sideboard" heading (case-insensitive, optional leading spaces/hash)
 SIDEBOARD_HEADING_RE = re.compile(r"^[\s#]*sideboard[\s#]*$", re.IGNORECASE)
@@ -88,11 +89,20 @@ def process_deck_list(
     basic_land_sets_exclude: Optional[List[str]],
     spell_sets_exclude: Optional[List[str]],
     card_set_overrides: Dict[str, Dict[str, Union[List[str], str]]],
-    debug: bool = False
+    debug: bool = False,
+    skin_map: Optional[Dict[str, dict]] = None
 ) -> Tuple[List[ImageSource], List[str], Dict[str, Dict[str, Dict[str, int]]]]:
     """
     Processes a deck list, aggregating card counts before finding images.
     Returns the list of images, missing cards, and a manifest of selected cards.
+
+    When `skin_map` (a loaded ccAutomator skin map, see skin_map.py) is
+    provided, each parsed line's card name is resolved through the map —
+    using the line's SET pin when present — to the skin's `title` BEFORE
+    the name→image keying, so the canonical deck list drives themed (skin-
+    titled) PNG lookups.  Count / SET / NUM are preserved.  Lines not in
+    the map, or resolving to no skin, pass through unchanged.  With no
+    skin map, behavior is identical to before.
     """
     images_to_print: List[ImageSource] = []
     missing_card_names: List[str] = []
@@ -146,6 +156,18 @@ def process_deck_list(
                     print(f"  Warning: Skipping malformed data line {line_num}: '{line}'")
                     missing_card_names.append(line)
                     continue
+
+                # --- Skin map (campaign C1): resolve the canonical name to the
+                # skin title BEFORE keying.  Count / SET / NUM are untouched;
+                # unskinned lines (and sets-only entries without a pin) keep
+                # their original name.
+                if skin_map is not None:
+                    skin_entry = skin_map.get(skin_normalize_name(entry.card_name))
+                    skin = resolve_skin(skin_entry, entry.set_code)
+                    if skin is not None:
+                        if debug:
+                            print(f"DEBUG: Skin map: '{entry.card_name}' -> '{skin['title']}' (set={entry.set_code}).")
+                        entry = entry._replace(card_name=skin['title'])
 
                 normalized_name = normalize_card_name(entry.card_name)
                 if normalized_name not in original_card_names:

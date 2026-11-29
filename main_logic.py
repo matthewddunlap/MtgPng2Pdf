@@ -16,6 +16,7 @@ from pdf_generator import create_pdf_cameo_style, create_pdf_grid
 from manifest_generator import generate_deck_manifest_image
 from web_utils import check_server_file_exists, upload_file_to_server, cleanup_temp_files
 from token_set_manager import load_token_sets, update_token_sets_from_api
+from skin_map import SkinMapError, load_skin_map
 
 def main():
     parser = argparse.ArgumentParser(
@@ -28,6 +29,18 @@ def main():
     mode_group.add_argument(
         "--deck-list", type=str, default=None,
         help="Path to deck list. Supports 'COUNT NAME', 'COUNT NAME (SET)', and 'COUNT NAME (SET) NUM' formats."
+    )
+    mode_group.add_argument(
+        "--skin-map", type=str, default=None,
+        help="Path to a ccAutomator alt-theme skin map (JSON written by 'generate_alt_theme.py install'). "
+             "Format: {canonical card name: {'default': skin, 'sets': {set code: skin}}}, where each skin is an "
+             "object with a required non-empty 'title' (optional: flavor, type, art, arts). "
+             "With this flag, each --deck-list line's card name is resolved through the map — the line's "
+             "SET pin selects 'sets[<set>]', unpinned lines use 'default' — to the skin's 'title' BEFORE "
+             "PNG lookup, so the PNG directory holds themed (skin-titled) art while the deck list stays "
+             "canonical.  Lines not in the map (or with no resolvable skin) are used unchanged; count, "
+             "SET, and NUM are preserved.  Requires --deck-list.  Without this flag, behavior is identical "
+             "to today."
     )
     mode_group.add_argument("--output-file", type=str, default=None, help="Base name for local PDF/PNG grid output, or just the filename for server upload. Extension auto-added. Defaults to MtgProxyOutput, or <deck_list_name> if --deck-list is used.")
     mode_group.add_argument("--output-format", type=str, default="pdf", choices=["pdf", "png"], help="Format for grid layout output (pdf or png). Ignored if --png-out-dir is used.")
@@ -158,6 +171,18 @@ def main():
         print(f"Error: PNG directory '{args.png_dir}' not found."); return
     if args.deck_list and not os.path.isfile(args.deck_list):
         print(f"Error: Deck list file '{args.deck_list}' not found."); return
+
+    # --- Load + validate the skin map (hard-fail before any deck processing) ---
+    skin_map_data: Optional[dict] = None
+    if args.skin_map:
+        if not args.deck_list:
+            parser.error("--skin-map requires --deck-list to be specified.")
+        try:
+            skin_map_data = load_skin_map(args.skin_map)
+            if args.debug:
+                print(f"DEBUG: Loaded skin map with {len(skin_map_data)} entr{'y' if len(skin_map_data) == 1 else 'ies'} from {args.skin_map}")
+        except SkinMapError as e:
+            print(f"Error: {e}"); return
     try:
         validated_paper_type = parse_paper_type(args.paper_type)
     except ValueError as e:
@@ -276,7 +301,8 @@ def main():
                 parsed_basic_land_sets_exclude,
                 parsed_spell_sets_exclude,
                 card_set_overrides,
-                args.debug
+                args.debug,
+                skin_map=skin_map_data
             )
             
             if missing_cards_from_deck:
