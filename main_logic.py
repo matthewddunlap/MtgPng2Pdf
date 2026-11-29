@@ -46,14 +46,29 @@ def main():
     mode_group.add_argument("--output-format", type=str, default="pdf", choices=["pdf", "png"], help="Format for grid layout output (pdf or png). Ignored if --png-out-dir is used.")
     mode_group.add_argument("--png-out-dir", type=str, default=None, help="Output directory for copying PNGs from deck list. If set, grid generation is skipped.")
     
+    # --- CLI parameter conventions (Campaign C, 2026-11-29, ccAutomator + MtgPng2Pdf) ---
+    # concept              → canonical → alias / note
+    # deck list            → --deck-list (both tools agree)
+    # skin map             → --skin-map (both tools agree)
+    # image-server base URL → --image-server, alias --image-server-base-url
+    # overwrite upload     → --overwrite, alias --overwrite-server-file
+    # image-server PATH    → LEFT AS-IS: ccAutomator --image-server-path/--art-path (single path)
+    #                       vs --image-server-path-prefix + --image-server-png-dir (prefix + subdir) —
+    #                       different shape, not force-merged.
+    # output               → LEFT AS-IS: ccAutomator --output-dir (local PNG dir) vs
+    #                       --output-file (PDF name) + --png-out-dir — different concepts.
+    # upload               → LEFT AS-IS: ccAutomator --upload-path (a path) vs
+    #                       --upload-to-server (a boolean).
     # --- MODIFIED: Renamed to be more generic ---
     server_group = parser.add_argument_group('Image Server Options')
     # --- MODIFIED: Help text updated, dual purpose explained ---
     server_group.add_argument(
-        "--image-server-base-url", type=str, default=None,
+        "--image-server", "--image-server-base-url", dest="image_server_base_url",
+        type=str, default=None,
         help="Base URL of the image server. If provided, images will be fetched from this server instead of --png-dir. "
              "If --upload-to-server is used, output files will be PUT to this server instead of being saved locally. "
-             "Required if --upload-to-server is set."
+             "Required if --upload-to-server is set. "
+             "(canonical name; `--image-server-base-url` is the legacy alias)"
     )
     # --- MODIFIED: Default and help text updated ---
     server_group.add_argument(
@@ -72,7 +87,7 @@ def main():
     server_upload_group.add_argument(
         "--upload-to-server", action="store_true",
         help="Upload the generated PDF to the image server instead of saving it locally. "
-             "Requires --image-server-base-url."
+             "Requires --image-server (alias: --image-server-base-url)."
     )
     # --- MODIFIED: Renamed from --output-server-path ---
     server_upload_group.add_argument(
@@ -80,8 +95,10 @@ def main():
         help="Subdirectory on the server (relative to --image-server-path-prefix) to upload the final PDF or PNG to."
     )
     server_upload_group.add_argument(
-        "--overwrite-server-file", action="store_true",
-        help="If a file with the same name exists on the server, overwrite it. Default is to fail."
+        "--overwrite", "--overwrite-server-file", dest="overwrite_server_file",
+        action="store_true",
+        help="If a file with the same name exists on the server, overwrite it. Default is to fail. "
+             "(canonical name; `--overwrite-server-file` is the legacy alias)"
     )
 
     # --- General Options ---
