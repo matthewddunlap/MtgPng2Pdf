@@ -12,7 +12,9 @@ PDF without converting the list to skin names first.  The map's shape:
           "flavor": "...",                # optional string
           "type": "...",                  # optional string
           "art": "arc-reactor.png",       # optional string
-          "arts": [...]                   # optional non-empty list of strings
+          "arts": [...],                  # optional non-empty list of strings
+          "rules_text": "..."             # optional string (accepted, IGNORED
+                                          # for PDF — see _validate_skin)
         },
         "sets": {                         # optional: per-set skins
           "lea": { "title": "..." }
@@ -64,9 +66,10 @@ def _validate_skin(raw: dict, where: str) -> dict:
         raise SkinMapError(f"{where}: a skin must be a JSON object, got {type(raw).__name__}")
     skin = dict(raw)
     for key in skin:
-        if key not in ('title', 'flavor', 'type', 'art', 'arts'):
+        if key not in ('title', 'flavor', 'type', 'art', 'arts', 'rules_text'):
             raise SkinMapError(f"{where}: unknown skin field '{key}' "
-                               f"(allowed: title, flavor, type, art, arts)")
+                               f"(allowed: title, flavor, type, art, arts, "
+                               f"rules_text)")
 
     title = skin.get('title')
     if not isinstance(title, str) or not title.strip():
@@ -79,6 +82,21 @@ def _validate_skin(raw: dict, where: str) -> dict:
             raise SkinMapError(f"{where}: '{field}' must be a non-empty string when present")
         if isinstance(value, str):
             skin[field] = value.strip()
+
+    # 'rules_text' (campaign D2a): accepted so ccAutomator skin maps (D1/D2)
+    # load here unmodified — at render time ccAutomator uses it to replace
+    # the card's rules-text body, and the resulting PNGs ALREADY carry the
+    # themed text, so MtgPng2Pdf IGNORES the field for PDF purposes.  It is
+    # validated exactly like ccAutomator's D1 rule (present => non-empty,
+    # non-whitespace string; absent => no key), so a map is either valid on
+    # both sides or hard-fails on both.
+    if 'rules_text' in skin:
+        rules_text = skin['rules_text']
+        if not isinstance(rules_text, str) or not rules_text.strip():
+            raise SkinMapError(f"{where}: 'rules_text' must be a non-empty, "
+                               f"non-whitespace string when present "
+                               f"(omit the key to keep the canonical rules text)")
+        skin['rules_text'] = rules_text.strip()
 
     art = skin.get('art')
     if art is not None and not (isinstance(art, str) and art.strip()):

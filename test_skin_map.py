@@ -130,6 +130,43 @@ class TestLoadSkinMap(unittest.TestCase):
         with self.assertRaises(SkinMapError):
             self._load({"Sol Ring": {"default": {"title": "X", "flavor": [1]}}})
 
+    # rules_text (D2a): accepted for ccAutomator map compatibility, validated
+    # like D1 (present => non-empty non-whitespace string), ignored for PDF.
+    def test_rules_text_accepted(self):
+        m = self._load({"Sol Ring": {"default": {
+            "title": "Arc Reactor",
+            "rules_text": "Arc Reactor deals 3 damage to any target.",
+        }}})
+        self.assertEqual(
+            m["sol ring"]["default"]["rules_text"],
+            "Arc Reactor deals 3 damage to any target.")
+        # Resolution is unchanged: the skin still resolves by title.
+        self.assertEqual(resolve_skin(m["sol ring"], None)["title"], "Arc Reactor")
+
+    def test_rules_text_stripped(self):
+        m = self._load({"Sol Ring": {"default": {
+            "title": "Arc Reactor", "rules_text": "  Deals 3 damage.  "}}})
+        self.assertEqual(m["sol ring"]["default"]["rules_text"], "Deals 3 damage.")
+
+    def test_rules_text_on_sets_skin(self):
+        m = self._load({"Sol Ring": {"sets": {"lea": {
+            "title": "Arc Reactor LEA", "rules_text": "Deals 3."}}}})
+        self.assertEqual(m["sol ring"]["sets"]["lea"]["rules_text"], "Deals 3.")
+
+    def test_rules_text_empty_rejected(self):
+        with self.assertRaises(SkinMapError):
+            self._load({"Sol Ring": {"default": {"title": "X", "rules_text": ""}}})
+
+    def test_rules_text_whitespace_rejected(self):
+        with self.assertRaises(SkinMapError):
+            self._load({"Sol Ring": {"default": {"title": "X", "rules_text": "   "}}})
+
+    def test_rules_text_non_string_rejected(self):
+        for bad in (42, None, ["x"], {"t": 1}):
+            with self.assertRaises(SkinMapError, msg=repr(bad)):
+                self._load({"Sol Ring": {"default":
+                                         {"title": "X", "rules_text": bad}}})
+
     def test_arts_empty_or_non_list(self):
         with self.assertRaises(SkinMapError):
             self._load({"Sol Ring": {"default": {"title": "X", "arts": []}}})
@@ -313,6 +350,25 @@ class TestProcessDeckListSkinMap(unittest.TestCase):
                 "1 Llanowar Elves\n", ["llanowar-elves_sld_11.png"], m)
             self.assertEqual(len(images), 1)
             self.assertEqual(missing, [])
+        finally:
+            os.unlink(path)
+
+    def test_rules_text_in_map_is_ignored_for_remapping(self):
+        # D2a: a map carrying rules_text must drive the themed-PDF path
+        # exactly like a map without it — the field is accepted, unused.
+        fd, path = tempfile.mkstemp(suffix=".json")
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            json.dump({"Sol Ring": {"default": {
+                "title": "Arc Reactor",
+                "rules_text": "Arc Reactor deals 3 damage to any target.",
+            }}}, f)
+        try:
+            m = load_skin_map(path)
+            images, missing, manifest = run_deck(
+                "2 Sol Ring\n", ["arc-reactor_lea_269.png"], m)
+            self.assertEqual(len(images), 2)
+            self.assertEqual(missing, [])
+            self.assertEqual(manifest["Deck"]["Arc Reactor"]["arc-reactor_lea_269.png"], 2)
         finally:
             os.unlink(path)
 
